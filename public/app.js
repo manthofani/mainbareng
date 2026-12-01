@@ -27,7 +27,7 @@ const row = (label, value) => '<div class="row"><span class="label">' + esc(labe
 const btn = (label, id = '', extra = '') => '<button class="primary formbutton" ' + (id ? 'type="button" id="' + id + '"' : '') + extra + '>' + esc(label) + '</button>';
 const input = (name, label, type = 'text', attrs = 'maxlength="100"') => '<label>' + label + '<input required name="' + name + '" type="' + type + '" ' + attrs + '></label>';
 function act(id, handler) { document.getElementById(id).onclick = run(handler); }
-function run(handler) { return async event => { event.preventDefault(); const element = event.currentTarget; const button = element.tagName === 'FORM' ? element.querySelector('button') : element; button.disabled = true; try { await handler(element); } catch (error) { document.getElementById('error').textContent = error.message; } finally { button.disabled = false; } }; }
+function run(handler) { return async event => { event.preventDefault(); const element = event.currentTarget; const button = element.tagName === 'FORM' ? element.querySelector('button') : element; const label = button.textContent; button.disabled = true; try { await handler(element); } catch (error) { document.getElementById('error').textContent = error.message; } finally { button.disabled = false; button.textContent = label; } }; }
 function form(handler) { root.querySelector('form').onsubmit = run(element => handler(new FormData(element), element)); }
 const eventLink = event => '?e=' + encodeURIComponent(event.id);
 const ticketLink = (event, ticket) => eventLink(event) + '&t=' + encodeURIComponent(ticket);
@@ -142,16 +142,44 @@ async function roster(id) {
   act('edit', () => editor(event));
   act('delete', async () => { if (confirm('Hapus acara beserta seluruh daftar pemain dan bukti transfer?')) { await api('events/' + id, null, 'DELETE'); location.href = '?kelola'; } });
   act('share', async () => { if (navigator.share) await navigator.share({ title: event.title, url: link }); else if (navigator.clipboard) { await navigator.clipboard.writeText(link); document.querySelector('#share').textContent = 'Tautan disalin'; } });
-  root.querySelectorAll('[data-proof]').forEach(button => button.onclick = run(async () => {
-    const response = await api('tickets/' + encodeURIComponent(button.dataset.proof) + '/proof');
-    const file = await response.blob();
-    const url = URL.createObjectURL(file);
+  root.querySelectorAll('[data-proof]').forEach(button => button.onclick = async () => {
     const popup = document.querySelector('#proofPopup');
+    const content = popup.querySelector('#proofContent');
+    const requestId = crypto.randomUUID();
+    popup.dataset.request = requestId;
+    let objectUrl;
     popup.querySelector('#proofTitle').textContent = 'Bukti transfer';
-    popup.querySelector('#proofContent').innerHTML = file.type === 'application/pdf' ? '<iframe title="Bukti transfer" src="' + url + '"></iframe>' : '<img alt="Bukti transfer" src="' + url + '">';
+    content.setAttribute('aria-busy', 'true');
+    content.innerHTML = '<p role="status" class="proof-loading">Memuat bukti transfer…</p>';
     popup.showModal();
-    popup.onclose = () => URL.revokeObjectURL(url);
-  }));
+    popup.onclose = () => {
+      popup.dataset.request = '';
+      content.replaceChildren();
+      content.removeAttribute('aria-busy');
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+    try {
+      const response = await api('tickets/' + encodeURIComponent(button.dataset.proof) + '/proof');
+      const file = await response.blob();
+      if (!popup.open || popup.dataset.request !== requestId) return;
+      objectUrl = URL.createObjectURL(file);
+      const media = document.createElement(file.type === 'application/pdf' ? 'iframe' : 'img');
+      if (media.tagName === 'IMG') {
+        media.alt = 'Bukti transfer';
+        media.src = objectUrl;
+        await media.decode();
+      } else { media.title = 'Bukti transfer PDF'; media.src = objectUrl; }
+      if (!popup.open || popup.dataset.request !== requestId) { URL.revokeObjectURL(objectUrl); return; }
+      content.replaceChildren(media);
+      content.removeAttribute('aria-busy');
+    } catch {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      if (popup.open && popup.dataset.request === requestId) {
+        content.innerHTML = '<p role="alert">Bukti belum dapat dimuat. Tutup lalu coba kembali.</p>';
+        content.removeAttribute('aria-busy');
+      }
+    }
+  });
   root.querySelectorAll('[data-confirm]').forEach(button => button.onclick = run(async () => { if (confirm('Sudah mencocokkan transfer dan bukti pembayaran?')) { await api('tickets/' + button.dataset.confirm + '/confirm', {}); await roster(id); } }));
 }
 
@@ -215,16 +243,45 @@ function joinForm(event) {
   });
 }
 
+async function compressProof(file) {
+  if (file.type === 'application/pdf') return file;
+  if (!['image/jpeg', 'image/png'].includes(file.type)) throw new Error('Gunakan JPG, PNG, atau PDF.');
+  if (file.size > 25 * 1024 * 1024) throw new Error('Gambar terlalu besar. Pilih gambar maksimal 25 MB.');
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+    if (!blob) throw new Error('Kompresi gagal.');
+    return blob.size < file.size ? new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', {type: 'image/jpeg'}) : file;
+  } catch {
+    throw new Error('Gambar tidak dapat diproses. Coba JPG/PNG lain atau unggah PDF.');
+  } finally { bitmap?.close(); }
+}
+
 function payment(event, registration) {
   clearTimeout(timer);
   const total = totalFor(event, registration.players);
   const summary = box('<h2>Pendaftaran untuk ' + registration.players.length + ' orang</h2>' + groupPlayers(registration.players) + row('Total iuran', rp(total)));
   const back = '<a class="secondary item" href="' + eventLink(event) + '">Kembali ke detail pertandingan</a>';
   if (registration.status === 'draft') {
-    show(hero('IURAN PERTANDINGAN', event.title) + summary + box('<h2>Transfer ke rekening berikut</h2>' + row('Bank', event.bank) + row('Nomor rekening', event.account) + row('Atas nama', event.holder) + '<p class="note">Data pemain baru disimpan setelah bukti transfer diunggah.</p><form>' + input('sender', 'Nama pemilik rekening pengirim') + '<label>Bukti transfer<input required name="proof" type="file" accept="image/jpeg,image/png,application/pdf"></label><small>JPG, PNG, atau PDF. Maksimal 4 MB.</small>' + btn('Kirim bukti pembayaran') + '</form>') + back);
+    show(hero('IURAN PERTANDINGAN', event.title) + summary + box('<h2>Transfer ke rekening berikut</h2>' + row('Bank', event.bank) + row('Nomor rekening', event.account) + row('Atas nama', event.holder) + '<p class="note">Data pemain baru disimpan setelah bukti transfer diunggah.</p><form>' + input('sender', 'Nama pemilik rekening pengirim') + '<label>Bukti transfer<input required name="proof" type="file" accept="image/jpeg,image/png,application/pdf"></label><small>JPG/PNG dikompres otomatis sebelum disimpan (gambar awal maks. 25 MB). PDF dan hasil kompresi maks. 4 MB.</small>' + btn('Kirim bukti pembayaran') + '</form>') + back);
     form(async data => {
       const proof = data.get('proof');
       if (!proof?.size) throw new Error('Pilih bukti transfer terlebih dahulu.');
+      const submit = root.querySelector('form button[type="submit"], form button');
+      if (submit) submit.textContent = 'Menyiapkan bukti…';
+      const compressed = await compressProof(proof);
+      if (compressed.size > 4 * 1024 * 1024) throw new Error('Bukti masih lebih dari 4 MB. Pilih file yang lebih kecil.');
+      data.set('proof', compressed, compressed.name);
+      if (submit) submit.textContent = 'Mengirim bukti…';
       data.append('id', registration.id);
       data.append('players', JSON.stringify(registration.players));
       const saved = await api('events/' + event.id + '/payment', data);
