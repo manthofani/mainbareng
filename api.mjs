@@ -186,7 +186,7 @@ export async function api(req, db, bucket) {
         const proof = data.get('proof');
         if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) fail('Kode pendaftaran tidak valid.');
         if (typeof sender !== 'string' || !sender.trim() || sender.length > 100) fail('Isi nama pemilik rekening pengirim.');
-        if (!(proof instanceof File) || proof.size < 1 || proof.size > 5 * 1024 * 1024 || !['image/jpeg', 'image/png', 'application/pdf'].includes(proof.type)) fail('Unggah bukti JPG, PNG, atau PDF maksimal 5 MB.');
+        if (!(proof instanceof File) || proof.size < 1 || proof.size > 4 * 1024 * 1024 || !['image/jpeg', 'image/png', 'application/pdf'].includes(proof.type)) fail('Unggah bukti JPG, PNG, atau PDF maksimal 4 MB.');
         let players;
         try { players = validPlayers(JSON.parse(String(playersText)), event.positions); } catch (error) { if (error.status) throw error; fail('Data pemain tidak valid.'); }
         const prior = await q('SELECT id FROM guests WHERE id=?', id).first();

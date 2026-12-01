@@ -221,7 +221,7 @@ function payment(event, registration) {
   const summary = box('<h2>Pendaftaran untuk ' + registration.players.length + ' orang</h2>' + groupPlayers(registration.players) + row('Total iuran', rp(total)));
   const back = '<a class="secondary item" href="' + eventLink(event) + '">Kembali ke detail pertandingan</a>';
   if (registration.status === 'draft') {
-    show(hero('IURAN PERTANDINGAN', event.title) + summary + box('<h2>Transfer ke rekening berikut</h2>' + row('Bank', event.bank) + row('Nomor rekening', event.account) + row('Atas nama', event.holder) + '<p class="note">Data pemain baru disimpan setelah bukti transfer diunggah.</p><form>' + input('sender', 'Nama pemilik rekening pengirim') + '<label>Bukti transfer<input required name="proof" type="file" accept="image/jpeg,image/png,application/pdf"></label><small>JPG, PNG, atau PDF. Maksimal 5 MB.</small>' + btn('Kirim bukti pembayaran') + '</form>') + back);
+    show(hero('IURAN PERTANDINGAN', event.title) + summary + box('<h2>Transfer ke rekening berikut</h2>' + row('Bank', event.bank) + row('Nomor rekening', event.account) + row('Atas nama', event.holder) + '<p class="note">Data pemain baru disimpan setelah bukti transfer diunggah.</p><form>' + input('sender', 'Nama pemilik rekening pengirim') + '<label>Bukti transfer<input required name="proof" type="file" accept="image/jpeg,image/png,application/pdf"></label><small>JPG, PNG, atau PDF. Maksimal 4 MB.</small>' + btn('Kirim bukti pembayaran') + '</form>') + back);
     form(async data => {
       const proof = data.get('proof');
       if (!proof?.size) throw new Error('Pilih bukti transfer terlebih dahulu.');

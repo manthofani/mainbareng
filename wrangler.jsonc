@@ -1,9 +1,6 @@
 {
   "name": "mainbareng-api",
-  "main": "worker.mjs",
   "compatibility_date": "2026-11-01",
-  "assets": {"directory": "./public", "binding": "ASSETS", "run_worker_first": true},
-  "vars": {"SITE_ORIGIN": "https://main.temanservices.cloud"},
   "d1_databases": [{"binding": "DB", "database_name": "mainbareng", "database_id": "105ae9af-ac27-4b1c-ba89-2f18ddc67aa1", "migrations_dir": "migrations"}],
   "r2_buckets": [{"binding": "BUCKET", "bucket_name": "mainbareng-proofs"}]
 }
