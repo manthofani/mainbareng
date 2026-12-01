@@ -7,3 +7,6 @@ node_modules/
 backups/
 *.sqlite*
 *.log
+
+.vercel
+.env*

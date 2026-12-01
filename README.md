@@ -13,7 +13,7 @@ CF_D1_API_TOKEN: token Cloudflare dengan permission Account D1 Edit untuk akun A
 Pasang main.temanservices.cloud di Vercel Domains setelah deployment teruji dan gunakan record DNS yang ditunjukkan Vercel. Git push akan memperbarui UI dan API setelah repository terhubung. Batas bukti sekarang 4 MB agar multipart muat dalam batas default 4.5 MB Vercel Functions.
 
 ## Kode dan schema
-public berisi HTML/CSS/JavaScript native tanpa framework. api/[...path].js adalah Vercel Function, api.mjs berisi business logic dan cloud-storage.mjs adapter D1/R2. local.mjs menyediakan server development offline. DDL lengkap ada di migrations/0001_schema.sql.
+public berisi HTML/CSS/JavaScript native tanpa framework. api/handler.js adalah Vercel Function, api.mjs berisi business logic dan cloud-storage.mjs adapter D1/R2. local.mjs menyediakan server development offline. DDL lengkap ada di migrations/0001_schema.sql.
 
 owners: email PK, salt, hash PBKDF2 SHA256. sessions: token PK, email, expires. events: id PK, owner, title, venue, starts, price, positions, bank, account, holder, invite_code unik, event_type, venue_link, is_public, keeper_price. guests: id PK, event, name, role, sender, status, teammates JSON, proof_key, proof_name, proof_type. Relasi logis owners→events→guests, tanpa foreign key fisik. R2 memakai key proofs/event-id/ticket-id dan tetap private.
 
