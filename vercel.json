@@ -1,0 +1,7 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "",
+  "outputDirectory": "public",
+  "rewrites": [{"source": "/api/:path*", "destination": "https://mainbareng-api.REPLACE_SUBDOMAIN.workers.dev/api/:path*"}]
+}
