@@ -136,9 +136,17 @@ async function roster(id) {
   show(hero('KELOLA ACARA', event.title, date(event.starts)) +
     box('<h2>Undangan peserta</h2>' + row('Kode undangan', event.inviteCode) + '<input aria-label="Tautan undangan" readonly value="' + esc(link) + '">' + btn('Bagikan undangan', 'share') + '<a class="item link" href="?e=' + event.id + '">Lihat undangan</a>') +
     box('<h2>Iuran terkumpul</h2><div class="amt">' + rp(paid.reduce((total, guest) => total + totalFor(event, guest.players), 0)) + '</div><small>' + countPlayers(paid) + ' pemain lunas</small>') +
-    box('<h2>Daftar pembayaran</h2>' + (guests.map(guest => '<div class="row">' + groupPlayers(guest.players) + '<br><span class="badge">' + ({ pending: 'Menunggu verifikasi', paid: 'Lunas' }[guest.status] || 'Belum selesai') + '</span>' + (guest.proof_key ? '<p>Pengirim: ' + esc(guest.sender) + ' · ' + rp(totalFor(event, guest.players)) + '</p><button class="secondary" data-proof="' + esc(guest.id) + '">Lihat bukti transfer</button>' : '') + (guest.status === 'pending' ? '<button class="secondary" data-confirm="' + esc(guest.id) + '">Konfirmasi uang diterima</button>' : '') + '</div>').join('') || '<p>Belum ada pembayaran.</p>')) +
+    box('<h2>Daftar pembayaran</h2>' + (guests.map(guest => '<div class="row">' + groupPlayers(guest.players) + '<br><span class="badge">' + ({ unpaid: 'Belum bayar · manual admin', pending: 'Menunggu verifikasi', paid: 'Lunas' }[guest.status] || 'Belum selesai') + '</span>' + (guest.proof_key ? '<p>Pengirim: ' + esc(guest.sender) + ' · ' + rp(totalFor(event, guest.players)) + '</p><button class="secondary" data-proof="' + esc(guest.id) + '">Lihat bukti transfer</button>' : '') + ((guest.status === 'pending' || guest.status === 'unpaid') ? '<button class="secondary" data-confirm="' + esc(guest.id) + '">Konfirmasi uang diterima</button>' : '') + '</div>').join('') || '<p>Belum ada pembayaran.</p>')) +
+    box('<h2>Tambah pemain manual</h2><p class="note">Untuk peserta yang didaftarkan langsung oleh admin. Bukti transfer tidak diwajibkan.</p><form id="manualPlayer">' + input('name', 'Nama pemain', 'text', 'required maxlength="100" autocomplete="off"') + (event.positions ? '<label>Posisi<select name="role"><option>Pemain</option><option>Kiper</option></select></label>' : '') + '<label><input type="checkbox" name="paid"> Sudah bayar / konfirmasi lunas</label>' + btn('Tambahkan pemain') + '</form>') +
     '<button class="secondary" id="edit">Ubah acara</button><button class="secondary danger" id="delete">Hapus acara</button><button class="secondary" id="refresh">Perbarui daftar</button>');
   act('refresh', () => roster(id));
+  let manualId = crypto.randomUUID();
+  form(async data => {
+    if (data.has('paid') && !confirm('Konfirmasi iuran pemain ini sudah diterima?')) return;
+    await api('events/' + id + '/manual-player', {id: manualId, name: data.get('name'), role: data.get('role') || 'Peserta', paid: data.has('paid')});
+    manualId = crypto.randomUUID();
+    await roster(id);
+  });
   act('edit', () => editor(event));
   act('delete', async () => { if (confirm('Hapus acara beserta seluruh daftar pemain dan bukti transfer?')) { await api('events/' + id, null, 'DELETE'); location.href = '?kelola'; } });
   act('share', async () => { if (navigator.share) await navigator.share({ title: event.title, url: link }); else if (navigator.clipboard) { await navigator.clipboard.writeText(link); document.querySelector('#share').textContent = 'Tautan disalin'; } });

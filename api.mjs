@@ -156,6 +156,20 @@ export async function api(req, db, bucket) {
         if (need() !== event.owner) fail('Akses tidak tersedia.', 403);
         return json((await q('SELECT * FROM guests WHERE event=? ORDER BY rowid DESC', event.id).all()).results.map(withPlayers));
       }
+      if (method === 'POST' && path[2] === 'manual-player') {
+        if (need() !== event.owner) fail('Akses tidak tersedia.', 403);
+        const data = await body();
+        const player = validPlayers([{name: data.name, role: data.role}], event.positions)[0];
+        if (typeof data.paid !== 'boolean') fail('Pilih status pembayaran.');
+        if (typeof data.id !== 'string' || !/^[0-9a-f-]{36}$/.test(data.id)) fail('Kode pendaftaran tidak valid.');
+        const prior = await q('SELECT event FROM guests WHERE id=?', data.id).first();
+        if (prior) {
+          if (prior.event !== event.id) fail('Kode pendaftaran sudah digunakan.', 409);
+          return json({id: data.id});
+        }
+        await q("INSERT INTO guests(id,event,name,role,sender,status,teammates) VALUES(?,?,?,?,?,?,'[]')", data.id, event.id, player.name, player.role, 'Ditambahkan admin', data.paid ? 'paid' : 'unpaid').run();
+        return json({id: data.id}, 201);
+      }
       if (method === 'PUT' && !path[2]) {
         if (need() !== event.owner) fail('Akses tidak tersedia.', 403);
         const data = await body();
@@ -208,13 +222,14 @@ export async function api(req, db, bucket) {
       }
       if (method === 'GET' && path[2] === 'proof') {
         if (need() !== guest.owner) fail('Akses tidak tersedia.', 403);
+        if (!guest.proof_key) fail('Tidak ada bukti transfer untuk pendaftaran ini.', 404);
         const object = await bucket.get(guest.proof_key);
         if (!object) fail('Bukti transfer tidak ditemukan.', 404);
         return new Response(object.body || object.value, { headers: { 'Content-Type': guest.proof_type || 'application/octet-stream', 'Content-Disposition': 'inline; filename="' + (guest.proof_name || 'bukti') + '"', 'Cache-Control': 'private, no-store' } });
       }
       if (method === 'POST' && path[2] === 'confirm') {
         if (need() !== guest.owner) fail('Akses tidak tersedia.', 403);
-        await q("UPDATE guests SET status='paid' WHERE id=? AND status='pending' AND proof_key IS NOT NULL", guest.id).run();
+        await q("UPDATE guests SET status='paid' WHERE id=? AND (status='unpaid' OR (status='pending' AND proof_key IS NOT NULL))", guest.id).run();
         return json({});
       }
     }
