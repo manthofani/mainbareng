@@ -4,7 +4,9 @@ import {readFile, writeFile, mkdir, unlink} from 'node:fs/promises';
 import {api} from './api.mjs';
 await mkdir('.local/proofs', {recursive:true});
 const sqlite = new DatabaseSync('.local/mainbareng.sqlite');
+// Upgrade existing local databases without resetting their data.
 if (!sqlite.prepare("SELECT name FROM sqlite_master WHERE name='owners'").get()) sqlite.exec(await readFile('migrations/0001_schema.sql','utf8'));
+if (!sqlite.prepare('PRAGMA table_info(events)').all().some(column => column.name === 'registration_closes')) sqlite.exec(await readFile('migrations/0002_registration_deadline.sql','utf8'));
 const DB = {prepare(sql) {return {bind(...args) {const s=sqlite.prepare(sql); return {first:async()=>s.get(...args)??null,all:async()=>({results:s.all(...args)}),run:async()=>({meta:s.run(...args)})};}};}};
 const fileFor = key => '.local/proofs/' + Buffer.from(key).toString('hex');
 const BUCKET = {

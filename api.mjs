@@ -9,6 +9,11 @@ async function password(value, salt) {
 }
 
 const codeFor = id => id.replaceAll('-', '').slice(0, 8).toUpperCase();
+const deadline = (data, starts) => {
+  const value = data.registrationCloses ? new Date(data.registrationCloses) : starts;
+  if (!Number.isFinite(+value) || +value > +starts) fail('Batas pendaftaran harus sebelum atau sama dengan jadwal pertandingan.');
+  return value.toISOString();
+};
 const code = event => event.invite_code || codeFor(event.id);
 const withPlayers = ({ teammates, name, role, ...rest }) => ({
   ...rest,
@@ -111,7 +116,7 @@ export async function api(req, db, bucket) {
       await q('DELETE FROM sessions WHERE token=?', token).run();
       return json({}, 200, { 'Set-Cookie': 'mb=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax' });
     }
-    if (method === 'GET' && path[0] === 'mine') return json({ email: need(), events: (await q('SELECT id,title,starts FROM events WHERE owner=? ORDER BY starts DESC', owner).all()).results });
+    if (method === 'GET' && path[0] === 'mine') return json({ email: need(), events: (await q('SELECT id,title,starts,event_type FROM events WHERE owner=? ORDER BY starts ASC', owner).all()).results });
     if (method === 'GET' && path[0] === 'public-events') {
       const now = new Date().toISOString();
       const events = (await q('SELECT * FROM events WHERE is_public=1 AND starts>? ORDER BY starts LIMIT 100', now).all()).results;
@@ -145,7 +150,7 @@ export async function api(req, db, bucket) {
       if (!/^\d{5,32}$/.test(account)) fail('Nomor rekening harus berupa angka.');
       const invite = inviteCode(data, codeFor(id));
       if (await q('SELECT id FROM events WHERE invite_code=?', invite).first()) fail('Kode undangan sudah dipakai. Pilih kode lain.', 409);
-      await q('INSERT INTO events(id,owner,title,venue,starts,price,positions,bank,account,holder,invite_code,event_type,venue_link,is_public,keeper_price) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', id, eventOwner, field(data, 'title'), field(data, 'venue', 180), starts.toISOString(), pricing.player, pricing.positions ? 1 : 0, field(data, 'bank'), account, field(data, 'holder'), invite, pricing.type, venueLink(data), data.isPublic ? 1 : 0, pricing.keeper).run();
+      await q('INSERT INTO events(id,owner,title,venue,starts,price,positions,bank,account,holder,invite_code,event_type,venue_link,is_public,keeper_price,registration_closes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', id, eventOwner, field(data, 'title'), field(data, 'venue', 180), starts.toISOString(), pricing.player, pricing.positions ? 1 : 0, field(data, 'bank'), account, field(data, 'holder'), invite, pricing.type, venueLink(data), data.isPublic ? 1 : 0, pricing.keeper, deadline(data, starts)).run();
       return json({ id }, 201);
     }
 
@@ -181,7 +186,7 @@ export async function api(req, db, bucket) {
         const invite = inviteCode(data, code(event));
         const existing = await q('SELECT id FROM events WHERE invite_code=? AND id<>?', invite, event.id).first();
         if (existing) fail('Kode undangan sudah dipakai. Pilih kode lain.', 409);
-        await q('UPDATE events SET title=?,venue=?,starts=?,price=?,positions=?,bank=?,account=?,holder=?,invite_code=?,event_type=?,venue_link=?,is_public=?,keeper_price=? WHERE id=?', field(data, 'title'), field(data, 'venue', 180), starts.toISOString(), pricing.player, pricing.positions ? 1 : 0, field(data, 'bank'), account, field(data, 'holder'), invite, pricing.type, venueLink(data), data.isPublic ? 1 : 0, pricing.keeper, event.id).run();
+        await q('UPDATE events SET title=?,venue=?,starts=?,price=?,positions=?,bank=?,account=?,holder=?,invite_code=?,event_type=?,venue_link=?,is_public=?,keeper_price=?,registration_closes=? WHERE id=?', field(data, 'title'), field(data, 'venue', 180), starts.toISOString(), pricing.player, pricing.positions ? 1 : 0, field(data, 'bank'), account, field(data, 'holder'), invite, pricing.type, venueLink(data), data.isPublic ? 1 : 0, pricing.keeper, deadline(data, starts), event.id).run();
         return json({});
       }
       if (method === 'DELETE' && !path[2]) {
@@ -193,6 +198,7 @@ export async function api(req, db, bucket) {
         return json({});
       }
       if (method === 'POST' && path[2] === 'payment') {
+        if (Date.now() >= Math.min(Date.parse(event.starts), Date.parse(event.registration_closes || event.starts))) fail('Pendaftaran sudah ditutup.', 409);
         const data = await req.formData();
         const id = data.get('id');
         const sender = data.get('sender');

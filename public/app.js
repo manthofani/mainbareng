@@ -4,6 +4,8 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&'
 const rp = value => 'Rp' + Number(value).toLocaleString('id-ID');
 const date = value => new Intl.DateTimeFormat('id-ID', { dateStyle: 'full', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(new Date(value)) + ' WIB';
 let timer;
+const adminNav = back => '<nav><a class="link" href="' + (back || '?kelola') + '">Kembali</a><a class="link" href="?kelola">Menu utama · Daftar acara</a></nav>';
+const registrationClosed = event => Date.now() >= Math.min(Date.parse(event.starts), Date.parse(event.registration_closes || event.starts));
 
 async function api(path, body, method = body instanceof FormData ? 'POST' : body ? 'POST' : 'GET') {
   const options = { method, cache: 'no-store', headers: {} };
@@ -50,7 +52,7 @@ async function home() {
   const types = ['Futsal', 'Mini Soccer', 'Badminton'];
   const colors = { Futsal: '#176b58', 'Mini Soccer': '#245d9c', Badminton: '#a35821' };
   const renderLists = selected => types.map(type => {
-    const items = events.filter(event => event.event_type === type);
+    const items = events.filter(event => event.event_type === type).sort((a,b) => Date.parse(a.starts)-Date.parse(b.starts));
     const color = colors[type];
     if (!items.length || (selected !== 'Semua' && selected !== type)) return '';
     return '<section style="margin:22px 0;border:1px solid #d5ddd5;border-radius:15px;background:#fff;overflow:hidden"><div style="background:' + color + ';color:#fff;padding:13px 16px;font-weight:800;letter-spacing:.2px">' + esc(type) + '<span style="float:right;font-size:14px;font-weight:600">' + items.length + ' acara</span></div><div style="padding:0 12px 12px">' + items.map(event => {
@@ -78,19 +80,29 @@ async function manage() {
   try { mine = await api('mine'); } catch (error) { if (error.status === 401) return auth(); throw error; }
   if (params.has('buat')) return editor();
   if (params.has('acara')) return roster(params.get('acara'));
-  show(hero('PEMBUAT ACARA', 'Acara saya', mine.email) + box('<a class="primary" href="?buat">Buat acara</a>') + box('<h2>Daftar acara</h2>' + (mine.events.map(event => '<a class="row item" href="?acara=' + encodeURIComponent(event.id) + '"><b>' + esc(event.title) + '</b><br><small>' + date(event.starts) + '</small></a>').join('') || '<p>Belum ada acara.</p>')) + '<button class="link" id="logout">Keluar</button>');
+  const completed = params.has('selesai');
+  const events = mine.events.filter(event => (Date.parse(event.starts) <= Date.now()) === completed).sort((a,b) => Date.parse(a.starts)-Date.parse(b.starts));
+  const groups = ['Futsal','Mini Soccer','Badminton'].map(type => {
+    const items = events.filter(event => event.event_type === type);
+    return items.length ? box('<h2>' + esc(type) + '</h2>' + items.map(event => '<a class="row item" href="?acara=' + encodeURIComponent(event.id) + '"><b>' + esc(event.title) + '</b><br><small>' + date(event.starts) + (completed ? ' · Selesai' : '') + '</small></a>').join('')) : '';
+  }).join('');
+  show(adminNav('/') + hero('PEMBUAT ACARA', completed ? 'Acara selesai' : 'Acara saya', mine.email) + box('<a class="primary" href="?buat">Buat acara</a><a class="secondary item" href="?kelola&selesai">Acara selesai</a>') + (groups || box('<p>Belum ada acara di daftar ini.</p>')) + '<button class="link" id="logout">Keluar</button>');
   act('logout', async () => { await api('logout', {}); location.href = '/'; });
 }
 
 function editor(event) {
   const isEdit = Boolean(event);
-  const localDate = event ? new Date(event.starts).toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).slice(0, 16) : '';
+  const formatInput = value => new Date(value).toLocaleString('sv-SE', {timeZone:'Asia/Jakarta'}).slice(0,16);
+  const nextHour = new Date(Math.ceil((Date.now()+60000)/3600000)*3600000);
+  const localDate = formatInput(event?.starts || nextHour);
+  const closingDate = formatInput(event?.registration_closes || event?.starts || nextHour);
   const type = event?.event_type || 'Mini Soccer';
-  show(hero('PERTANDINGAN', isEdit ? 'Ubah acara' : 'Buat acara') + box('<form>' +
+  show(adminNav(event ? '?acara=' + event.id : '?kelola') + hero('PERTANDINGAN', isEdit ? 'Ubah acara' : 'Buat acara') + box('<form>' +
     '<label>Tipe acara<select name="eventType"><option' + (type === 'Futsal' ? ' selected' : '') + '>Futsal</option><option' + (type === 'Mini Soccer' ? ' selected' : '') + '>Mini Soccer</option><option' + (type === 'Badminton' ? ' selected' : '') + '>Badminton</option></select></label>' +
     input('title', 'Nama acara', 'text', 'maxlength="100" value="' + esc(event?.title || '') + '"') +
     input('inviteCode', 'Kode undangan', 'text', 'maxlength="20" pattern="[A-Za-z0-9-]{4,20}" autocapitalize="characters" value="' + esc(event?.inviteCode || '') + '"') + '<small>4–20 huruf, angka, atau tanda hubung.</small>' +
-    input('starts', 'Tanggal dan jam (waktu lokal HP)', 'datetime-local', 'value="' + esc(localDate) + '"') +
+    input('starts', 'Tanggal dan jam pertandingan (WIB)', 'datetime-local', 'value="' + esc(localDate) + '"') +
+    input('registrationCloses', 'Pendaftaran ditutup (WIB)', 'datetime-local', 'value="' + esc(closingDate) + '"') +
     input('venue', 'Venue / alamat lapangan', 'text', 'maxlength="180" value="' + esc(event?.venue || '') + '"') +
     '<label>Link venue<input name="venueLink" type="url" placeholder="https://maps.google.com/..." maxlength="500" value="' + esc(event?.venue_link || '') + '"></label>' +
     input('price', 'Iuran pemain (Rp)', 'number', 'min="1" max="999999999" step="1" value="' + esc(event?.price || '') + '"') +
@@ -118,14 +130,15 @@ function editor(event) {
     const values = Object.fromEntries(data);
     values.positions = values.eventType !== 'Badminton' && data.has('positions');
     values.isPublic = data.has('isPublic');
-    values.starts = new Date(values.starts).toISOString();
+    values.starts = new Date(values.starts + ':00+07:00').toISOString();
+    values.registrationCloses = new Date(values.registrationCloses + ':00+07:00').toISOString();
     if (isEdit) { await api('events/' + event.id, values, 'PUT'); location.href = '?acara=' + event.id; }
     else { const created = await api('events', values); location.href = '?acara=' + created.id; }
   });
 }
 
 const countPlayers = groups => groups.reduce((total, group) => total + group.players.length, 0);
-const groupPlayers = players => players.map(player => '<div><b>' + esc(player.name) + '</b> · ' + esc(player.role) + '</div>').join('');
+const groupPlayers = players => [...players].sort((a,b) => (b.role === 'Kiper') - (a.role === 'Kiper')).map(player => '<div><b>' + esc(player.name) + '</b> · ' + esc(player.role) + '</div>').join('');
 const priceFor = (event, player) => player.role === 'Kiper' && event.keeper_price ? Number(event.keeper_price) : Number(event.price);
 const totalFor = (event, players) => players.reduce((total, player) => total + priceFor(event, player), 0);
 
@@ -133,7 +146,8 @@ async function roster(id) {
   const [event, guests] = await Promise.all([api('events/' + id), api('events/' + id + '/guests')]);
   const paid = guests.filter(guest => guest.status === 'paid');
   const link = location.origin + '/?kode=' + event.inviteCode;
-  show(hero('KELOLA ACARA', event.title, date(event.starts)) +
+  show(adminNav(Date.parse(event.starts) <= Date.now() ? '?kelola&selesai' : '?kelola') + hero('KELOLA ACARA', event.title, date(event.starts) + (Date.parse(event.starts) <= Date.now() ? ' · Selesai' : '')) +
+    box(paidList(event)) +
     box('<h2>Undangan peserta</h2>' + row('Kode undangan', event.inviteCode) + '<input aria-label="Tautan undangan" readonly value="' + esc(link) + '">' + btn('Bagikan undangan', 'share') + '<a class="item link" href="?e=' + event.id + '">Lihat undangan</a>') +
     box('<h2>Iuran terkumpul</h2><div class="amt">' + rp(paid.reduce((total, guest) => total + totalFor(event, guest.players), 0)) + '</div><small>' + countPlayers(paid) + ' pemain lunas</small>') +
     box('<h2>Daftar pembayaran</h2>' + (guests.map(guest => '<div class="row">' + groupPlayers(guest.players) + '<br><span class="badge">' + ({ unpaid: 'Belum bayar · manual admin', pending: 'Menunggu verifikasi', paid: 'Lunas' }[guest.status] || 'Belum selesai') + '</span>' + (guest.proof_key ? '<p>Pengirim: ' + esc(guest.sender) + ' · ' + rp(totalFor(event, guest.players)) + '</p><button class="secondary" data-proof="' + esc(guest.id) + '">Lihat bukti transfer</button>' : '') + ((guest.status === 'pending' || guest.status === 'unpaid') ? '<button class="secondary" data-confirm="' + esc(guest.id) + '">Konfirmasi uang diterima</button>' : '') + '</div>').join('') || '<p>Belum ada pembayaran.</p>')) +
@@ -195,9 +209,11 @@ function numberedPlayers(players) {
   return '<ol>' + players.map(player => '<li><b>' + esc(player.name) + '</b> · ' + esc(player.role) + '</li>').join('') + '</ol>';
 }
 function paidList(event) {
-  const keepers = event.paidPlayers.filter(player => player.role === 'Kiper').length;
-  const players = event.paidPlayers.filter(player => player.role !== 'Kiper').length;
-  return '<h2>List Pemain</h2><p>' + players + ' Pemain - ' + keepers + ' Kiper</p>' + (event.paidPlayers.length ? numberedPlayers(event.paidPlayers) : '<p class="note">Pemain tampil setelah pembayaran dikonfirmasi.</p>');
+  const keepers = event.paidPlayers.filter(player => player.role === 'Kiper');
+  const players = event.paidPlayers.filter(player => player.role !== 'Kiper');
+  return '<h2>List Pemain</h2><p>' + players.length + ' Pemain - ' + keepers.length + ' Kiper</p>' +
+    (event.positions ? '<h3>List Kiper</h3>' + (keepers.length ? numberedPlayers(keepers) : '<p class="note">Belum ada kiper.</p>') : '') +
+    '<h3>List Pemain</h3>' + (players.length ? numberedPlayers(players) : '<p class="note">Pemain tampil setelah pembayaran dikonfirmasi.</p>');
 }
 
 async function eventPage(reference) {
@@ -210,15 +226,15 @@ async function eventPage(reference) {
     remember(event, registration);
     return payment(event, registration);
   }
-  const closed = Date.parse(event.starts) <= Date.now();
+  const closed = registrationClosed(event);
   const pricing = event.positions ? row('Iuran pemain', rp(event.price)) + row('Iuran kiper', rp(event.keeper_price || event.price)) : row('Iuran per orang', rp(event.price));
   const venue = event.venue_link ? '<a style="display:inline-block;margin-top:14px;color:#1a73e8;font-weight:700;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px" target="_blank" rel="noopener" href="' + esc(event.venue_link) + '">📍 Link Lokasi - GoogleMap</a>' : '';
-  show(hero('UNDANGAN ' + event.event_type.toUpperCase(), event.title, event.venue) + box('<h2>Detail pertandingan</h2>' + row('Jadwal', date(event.starts)) + row('Venue', event.venue) + pricing + venue + (closed ? '<p>Pendaftaran sudah ditutup.</p>' : btn('Hadir', 'join'))) + '<section class="box" id="paidPlayers">' + paidList(event) + '</section>' + deviceRegistrations(event));
-  if (!closed) act('join', () => joinForm(event));
+  show(hero('UNDANGAN ' + event.event_type.toUpperCase(), event.title, event.venue) + box('<h2>Detail pertandingan</h2>' + row('Jadwal', date(event.starts)) + row('Pendaftaran ditutup', date(event.registration_closes || event.starts)) + row('Venue', event.venue) + pricing + venue + (closed ? '<p>Pendaftaran sudah ditutup.</p>' : btn('Hadir', 'join'))) + '<section class="box" id="paidPlayers">' + paidList(event) + '</section>' + deviceRegistrations(event));
+  if (!closed) act('join', () => { if (registrationClosed(event)) return eventPage(event.id); joinForm(event); });
   async function refresh() {
     const panel = document.querySelector('#paidPlayers');
     if (!panel) return;
-    try { if (!document.hidden) panel.innerHTML = paidList(await api('events/' + event.id)); } catch {}
+    try { if (!document.hidden) { const latest = await api('events/' + event.id); panel.innerHTML = paidList(latest); const join = document.querySelector('#join'); if (join && registrationClosed(latest)) { join.disabled = true; join.textContent = 'Pendaftaran ditutup'; } } } catch {}
     if (panel.isConnected) timer = setTimeout(refresh, 8000);
   }
   timer = setTimeout(refresh, 8000);
